@@ -72,7 +72,7 @@ jobs:
               esac
 
               case "$file" in
-                Cargo.toml|Cargo.lock|crates/*|apps/desktop/*|extensions/native-host/*|packaging/windows/*|scripts/*.ps1)
+                .github/workflows/ci.yml|Cargo.toml|Cargo.lock|crates/*|apps/desktop/*|extensions/native-host/*|packaging/windows/*|scripts/*.ps1)
                   desktop=true
                   ;;
               esac
@@ -241,6 +241,7 @@ jobs:
           }
       - name: Install stable Rust
         if: ${{ needs.changes.outputs.desktop == 'true' }}
+        id: desktop-rust
         uses: dtolnay/rust-toolchain@stable
       - name: Cache Cargo
         if: ${{ needs.changes.outputs.desktop == 'true' }}
@@ -250,8 +251,9 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             target
-          key: ${{ runner.os }}-cargo-${{ hashFiles('**/Cargo.lock') }}
-          restore-keys: ${{ runner.os }}-cargo-
+          key: ${{ runner.os }}-${{ runner.arch }}-desktop-cargo-${{ steps.desktop-rust.outputs.cachekey }}-${{ hashFiles('Cargo.lock') }}
+          restore-keys: |
+            ${{ runner.os }}-${{ runner.arch }}-desktop-cargo-${{ steps.desktop-rust.outputs.cachekey }}-
       - uses: actions/setup-node@v7.2.0
         if: ${{ needs.changes.outputs.desktop == 'true' }}
         with:
@@ -274,8 +276,9 @@ jobs:
         if: ${{ needs.changes.outputs.desktop == 'true' }}
         shell: powershell
         run: |
-          npm --prefix apps\desktop run tauri -- build --no-bundle
-          if ($LASTEXITCODE -ne 0) { throw 'The Windows production desktop smoke build failed.' }
+          $packageOutput = Join-Path $env:RUNNER_TEMP 'quiverdl-store-smoke'
+          # Packaging builds the release executable from this checkout before validating the MSIX.
+          .\scripts\package-msix.ps1 -OutputDirectory $packageOutput
           $executable = Resolve-Path .\target\release\quiver-desktop.exe
           if (-not (Test-Path -LiteralPath .\target\release\quiver-native-host.exe)) {
             throw 'The packaged desktop is missing its native browser helper.'
@@ -288,7 +291,4 @@ jobs:
           } finally {
             if (-not $process.HasExited) { Stop-Process -Id $process.Id -Force }
           }
-          $packageOutput = Join-Path $env:RUNNER_TEMP 'quiverdl-store-smoke'
-          .\scripts\package-msix.ps1 `
-            -OutputDirectory $packageOutput
 
